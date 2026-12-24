@@ -255,6 +255,8 @@ class ResponseParser:
         if blob_parser is None:
             blob_parser = self._default_blob_parser
         self._blob_parser = blob_parser
+        # Cache bound handler methods to avoid looking them up for each value.
+        self._handlers = {}
         self._event_stream_parser = None
         if self.EVENT_STREAM_PARSER_CLS is not None:
             self._event_stream_parser = self.EVENT_STREAM_PARSER_CLS(
@@ -373,9 +375,13 @@ class ResponseParser:
         )
 
     def _parse_shape(self, shape, node):
-        handler = getattr(
-            self, f'_handle_{shape.type_name}', self._default_handle
-        )
+        type_name = shape.type_name
+        handler = self._handlers.get(type_name)
+        if handler is None:
+            handler = getattr(
+                self, f'_handle_{type_name}', self._default_handle
+            )
+            self._handlers[type_name] = handler
         return handler(shape, node)
 
     def _handle_list(self, shape, node):

@@ -1648,6 +1648,60 @@ def test_can_handle_generic_error_message(parser, body):
     assert parsed['ResponseMetadata']['HTTPStatusCode'] == 503
 
 
+class TestHandlerLookup(unittest.TestCase):
+    def _parse(self, parser):
+        output_shape = model.StructureShape(
+            'OutputShape',
+            {
+                'type': 'structure',
+                'members': {
+                    'A': {'shape': 'StringType'},
+                    'B': {'shape': 'StringType'},
+                    'C': {'shape': 'IntegerType'},
+                },
+            },
+            model.ShapeResolver(
+                {
+                    'StringType': {'type': 'string'},
+                    'IntegerType': {'type': 'integer'},
+                }
+            ),
+        )
+        parsed = parser.parse(
+            {
+                'body': b'{"A": "a", "B": "b", "C": 1}',
+                'headers': {},
+                'status_code': 200,
+            },
+            output_shape,
+        )
+        del parsed['ResponseMetadata']
+        return parsed
+
+    def test_subclass_handler_is_not_shared_with_base_parser(self):
+        class UpperCaseParser(parsers.JSONParser):
+            def _handle_string(self, shape, value):
+                return value.upper()
+
+        base = parsers.JSONParser()
+        subclass = UpperCaseParser()
+        for _ in range(2):
+            self.assertEqual(self._parse(base), {'A': 'a', 'B': 'b', 'C': 1})
+            self.assertEqual(
+                self._parse(subclass), {'A': 'A', 'B': 'B', 'C': 1}
+            )
+
+    def test_types_without_a_handler_use_the_default_handler(self):
+        class DefaultHandlerParser(parsers.JSONParser):
+            def _default_handle(self, shape, value):
+                return (shape.type_name, value)
+
+        self.assertEqual(
+            self._parse(DefaultHandlerParser()),
+            {'A': ('string', 'a'), 'B': ('string', 'b'), 'C': ('integer', 1)},
+        )
+
+
 class TestNullInListParsing(unittest.TestCase):
     def test_handles_null_in_list(self):
         parser = parsers.JSONParser()
